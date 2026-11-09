@@ -1,0 +1,37 @@
+# Experiment configuration (values taken from the project plan)
+seed: 0
+num_seeds: 5               # random seeds per prompt-error level
+
+paths:
+  data_root: data/raw/acfr-fruit-dataset/apples
+  processed: data/processed
+  annotations: data/annotations
+  checkpoints: checkpoints
+  results: results
+
+model:
+  name: sam                # sam | sam2
+  sam_type: vit_h          # vit_b fallback if memory is tight
+  sam_checkpoint: checkpoints/sam_vit_h_4b8939.pth
+  sam2_config: configs/sam2.1/sam2.1_hiera_b+.yaml
+  sam2_checkpoint: checkpoints/sam2.1_hiera_base_plus.pt
+  device: auto             # auto -> cuda > mps > cpu
+  multimask_output: true
+
+prompts:
+  conditions: [single_click, clicks_plus_bg, box]   # A, B, C
+  max_background_clicks: 3
+  error_levels: [0.0, 0.10, 0.25, 0.50]             # fraction of apple radius
+  target_iou: 0.85                                  # clicks-to-85%-IoU metric
+  max_corrective_clicks: 10
+
+baseline:
+  grabcut_iters: 5
+
+ground_truth:
+  min_circle_fill: 0.5     # below -> flagged as occluded
+  merged_region_flag: true # touching apples
+
+evaluation:
+  metrics: [iou, dice, boundary_f]
+  boundary_tolerance_px: 2
