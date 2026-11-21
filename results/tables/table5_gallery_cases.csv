@@ -1,0 +1,9 @@
+image,apple,case,iou_recomputed,touching,occluded,edge,radius
+20130320T005414.671812.Cam6_42,2,box50,0.004,False,False,False,26.1
+20130320T004858.855806.Cam6_42,4,box50,0.0,True,False,True,39.4
+20130320T013054.907398_24,5,click0,0.017,True,False,False,17.0
+20130320T013714.343638_13,2,click0,0.029,False,False,False,18.4
+20130320T013541.198864_13,1,bgfix,0.675,True,False,True,18.4
+20130320T005747.819090.Cam6_11,5,bgfix,0.672,False,False,False,15.1
+20130320T005243.241297.Cam6_22,8,never,0.467,False,True,False,19.7
+20130320T005746.104680.Cam6_43,2,gc,0.0,False,False,True,21.5
