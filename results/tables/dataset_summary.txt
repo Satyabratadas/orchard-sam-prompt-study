@@ -1,0 +1,22 @@
+          count  percent
+total      5765    100.0
+valid      5293     91.8
+touching   2990     51.9
+occluded   2179     37.8
+edge       1197     20.8
+
+           fill
+count  5765.000
+mean      0.632
+std       0.280
+min       0.000
+25%       0.443
+50%       0.701
+75%       0.866
+max       1.000
+
+       apples
+split        
+train    4673
+test      554
+val       538
