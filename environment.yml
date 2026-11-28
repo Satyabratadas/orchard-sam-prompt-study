@@ -43,7 +43,7 @@ dependencies:
   - pytorch>=2.5.1
   - torchvision>=0.20.1
   # OpenCV incl. GrabCut baseline
-  - py-opencv>=4.9
+  - py-opencv>=4.9,<5     # 4.13 verified; GrabCut baseline
   - pycocotools            # MinneApple fallback dataset (COCO-style annotations)
   # SAM 2 runtime deps (installed here so pip doesn't pull duplicates)
   - hydra-core>=1.3.2
