@@ -3,7 +3,7 @@ and draws image + ground-truth outline + predicted mask + the prompt used.
 
 Cases: box collapses under 50% error (x2) | single click fails where a box works (x2)
        one background click fixes a leak (x2) | never reaches 85% IoU in 20 clicks (x1)
-       GrabCut fails where SAM succeeds (x1)
+       GrabCut (centre-seeded) fails where SAM succeeds (x1)
 Output: results/figures/fig4_failure_gallery.png + results/tables/table5_gallery_cases.csv
 """
 import os, sys, zlib
@@ -14,6 +14,7 @@ import matplotlib.pyplot as plt
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 from orchard_sam.prompts import center_click, jitter_click, circle_box, jitter_box, error_click
 from orchard_sam.metrics import iou
+from orchard_sam.baselines import grabcut_box
 from segment_anything import sam_model_registry, SamPredictor
 
 ROOT, GT = "data/raw/acfr-fruit-dataset/apples", "data/processed/gt"
@@ -23,7 +24,7 @@ PRED_C, GT_C, POS_C, NEG_C, BOX_C = "#257de0", "#ffd400", "#ff4fa3", "#00e0ff", 
 
 key = ["image", "apple"]
 res = pd.read_csv(f"{RAW}/vit_b_results.csv"); res["cond"] = res.method + ":" + res.prompt
-gc = pd.read_csv(f"{RAW}/grabcut_x4_results.csv")
+gc = pd.read_csv(f"{RAW}/grabcut_seed_results.csv")
 clk = pd.read_csv(f"{RAW}/vit_b_clicks.csv")
 meta = pd.read_csv(META).set_index(key)
 
@@ -52,10 +53,10 @@ pick((box0 - box50)[box0 > 0.85].sort_values(ascending=False), "box50", 2)
 pick(click0[box0 > 0.80].sort_values(), "click0", 2)
 pick((bg0 - click0).sort_values(ascending=False), "bgfix", 2)
 pick(last.sort_values(), "never", 1)
-pick(box0[gc0.reindex(box0.index) == 0].sort_values(ascending=False), "gc", 1)
+pick(gc0.reindex(box0[box0 > 0.85].index).sort_values(), "gc", 1)
 
 # ---------------------------------------------------------------- models
-dev = "cuda" if torch.cuda.is_available() else "cpu"
+dev = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
 pred = SamPredictor(sam_model_registry["vit_b"](checkpoint=CKPT).to(dev))
 
 
@@ -63,23 +64,6 @@ def sam_pts(pts, labs, mask_input=None, multi=False):
     m, s, lg = pred.predict(point_coords=np.array(pts, float), point_labels=np.array(labs),
                             mask_input=mask_input, multimask_output=multi)
     k = int(s.argmax()); return m[k], lg[k][None]
-
-
-def grabcut_x4(bgr, box, r, scale=4):
-    H, W = bgr.shape[:2]; pad = int(2 * r)
-    X0, Y0 = max(int(box[0]) - pad, 0), max(int(box[1]) - pad, 0)
-    X1, Y1 = min(int(np.ceil(box[2])) + pad, W), min(int(np.ceil(box[3])) + pad, H)
-    crop = cv2.resize(np.ascontiguousarray(bgr[Y0:Y1, X0:X1]), None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
-    rect = (int((box[0] - X0) * scale), int((box[1] - Y0) * scale),
-            max(int((box[2] - box[0]) * scale), 1), max(int((box[3] - box[1]) * scale), 1))
-    m = np.zeros(crop.shape[:2], np.uint8); out = np.zeros((H, W), bool)
-    try:
-        cv2.setRNGSeed(0); cv2.grabCut(crop, m, rect, np.zeros((1, 65)), np.zeros((1, 65)), 5, cv2.GC_INIT_WITH_RECT)
-    except cv2.error:
-        return out
-    fg = cv2.resize(((m == 1) | (m == 3)).astype(np.uint8), (X1 - X0, Y1 - Y0), interpolation=cv2.INTER_NEAREST)
-    out[Y0:Y1, X0:X1] = fg > 0
-    return out
 
 
 # ---------------------------------------------------------------- run each case
@@ -115,7 +99,7 @@ for (name, apple), kind in cases:
             pts.append(ec[:2]); labs.append(ec[2]); m, lg = sam_pts(pts, labs, mask_input=lg)
         title = f"Still below 85% after {len(pts)} clicks\nIoU {iou(m, gt):.2f}"
     else:  # gc
-        m = grabcut_x4(bgr, b0, a.r)
+        m = grabcut_box(bgr, b0, a.r)
         boxes = [(b0, "box", "-")]
         title = f"GrabCut fails, SAM box works\nGrabCut IoU {iou(m, gt):.2f} | SAM {box0[(name, apple)]:.2f}"
     panels.append((rgb, gt, m, a, pts, labs, boxes, title))
@@ -124,7 +108,7 @@ for (name, apple), kind in cases:
     print(f"{kind:7s} {name} apple {apple}: IoU {iou(m, gt):.3f}")
 
 # ---------------------------------------------------------------- draw
-fig, axes = plt.subplots(2, 4, figsize=(13, 7.2))
+fig, axes = plt.subplots(2, 4, figsize=(13, 8.0))
 for ax, (rgb, gt, m, a, pts, labs, boxes, title) in zip(axes.flat, panels):
     H, W = gt.shape; mg = 2.6 * a.r
     x0, x1 = int(max(a.cx - mg, 0)), int(min(a.cx + mg, W)); y0, y1 = int(max(a.cy - mg, 0)), int(min(a.cy + mg, H))
@@ -147,8 +131,8 @@ handles = [plt.Line2D([], [], color=GT_C, lw=2, label="ground truth"),
            plt.Line2D([], [], ls="", marker="X", mfc=NEG_C, mec="black", ms=8, label="background click"),
            plt.Line2D([], [], color="black", lw=1.5, label="box (dotted = tight, solid = used)")]
 fig.legend(handles=handles, loc="lower center", ncol=5, frameon=False, fontsize=9)
-fig.suptitle("Failure cases (SAM ViT-B; GrabCut with 4× upscaling)", x=0.01, ha="left", fontsize=12)
-fig.tight_layout(rect=(0, 0.05, 1, 0.96))
+fig.suptitle("Failure cases (SAM ViT-B; GrabCut centre-seeded, 4× upscaled)", x=0.01, ha="left", fontsize=12)
+fig.tight_layout(rect=(0, 0.05, 1, 0.96), h_pad=2.5)
 os.makedirs(FIG, exist_ok=True)
 fig.savefig(f"{FIG}/fig4_failure_gallery.png", dpi=200)
 pd.DataFrame(rows).to_csv(f"{TAB}/table5_gallery_cases.csv", index=False)
