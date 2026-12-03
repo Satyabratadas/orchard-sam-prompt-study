@@ -43,11 +43,11 @@ dependencies:
   - brotli-python=1.2.1
   - bzip2=1.0.8
   - c-ares=1.34.9
-  - ca-certificates=2026.10.23
+  - ca-certificates=2026.11.20
   - cached-property=2.0.1
   - cached_property=2.0.1
   - cairo=1.18.6
-  - certifi=2026.10.23
+  - certifi=2026.11.20
   - cffi=2.1.1
   - charset-normalizer=3.5.1
   - cloudpickle=3.1.2
@@ -187,7 +187,7 @@ dependencies:
   - libntlm=1.8
   - libogg=1.3.5
   - libopenblas=0.3.34
-  - libopencv=5.0.0
+  - libopencv=4.13.0
   - libopentelemetry-cpp=1.30.0
   - libopentelemetry-cpp-headers=1.30.0
   - libopenvino=2026.4.1
@@ -290,7 +290,7 @@ dependencies:
   - ptyprocess=0.7.0
   - pugixml=1.15
   - pure_eval=0.2.4
-  - py-opencv=5.0.0
+  - py-opencv=4.13.0
   - pyarrow=26.0.1
   - pyarrow-core=26.0.1
   - pybind11=3.0.4

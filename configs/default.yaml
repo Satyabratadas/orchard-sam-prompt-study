@@ -1,6 +1,6 @@
 # Experiment configuration (values taken from the project plan)
 seed: 0
-num_seeds: 5               # random seeds per prompt-error level
+num_seeds: 3               # random seeds per non-zero prompt-error level (as run)
 
 paths:
   data_root: data/raw/acfr-fruit-dataset/apples
@@ -11,11 +11,11 @@ paths:
 
 model:
   name: sam                # sam | sam2
-  sam_type: vit_h          # vit_b fallback if memory is tight
-  sam_checkpoint: checkpoints/sam_vit_h_4b8939.pth
+  sam_type: vit_b          # ViT-B was used for all reported results (ViT-H not run)
+  sam_checkpoint: checkpoints/sam_vit_b_01ec64.pth
   sam2_config: configs/sam2.1/sam2.1_hiera_b+.yaml
-  sam2_checkpoint: checkpoints/sam2.1_hiera_base_plus.pt
-  device: auto             # auto -> cuda > mps > cpu
+  sam2_checkpoint: checkpoints/sam2.1_hiera_base_plus.pt   # SAM 2.1 hiera-b+ (stretch goal, run)
+  device: auto             # auto -> cuda > mps > cpu  (SAM ViT-B on a Kaggle CUDA GPU; SAM 2 on Apple MPS)
   multimask_output: true
 
 prompts:
@@ -23,13 +23,17 @@ prompts:
   max_background_clicks: 3
   error_levels: [0.0, 0.10, 0.25, 0.50]             # fraction of apple radius
   target_iou: 0.85                                  # clicks-to-85%-IoU metric
-  max_corrective_clicks: 10
+  max_corrective_clicks: 20                         # correction loop length (as run)
 
 baseline:
   grabcut_iters: 5
+  grabcut_scale: 4          # crop upscaled 4x (SAM works at ~3.3x native)
+  grabcut_seed_fg: 0.5      # centre ellipse (fraction of box) marked sure-FG; 0 = plain rect init
 
 ground_truth:
-  min_circle_fill: 0.5     # below -> flagged as occluded
+  occluded_fill: 0.6       # mask fills < 60% of its circle -> flagged occluded (build_gt.py OCC_THR)
+  min_fill: 0.15           # below -> apple excluded as unusable (build_gt.py MIN_FILL)
+  min_area_px: 30          # below -> excluded (build_gt.py MIN_AREA)
   merged_region_flag: true # touching apples
 
 evaluation:

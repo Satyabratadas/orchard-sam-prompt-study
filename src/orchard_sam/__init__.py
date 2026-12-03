@@ -1,12 +1,12 @@
 """orchard_sam — prompt-efficiency and prompt-robustness study of SAM on orchard apples.
 
-Planned modules:
-    data.py        ACFR loading, per-apple GT (fruit mask ∩ circle, connected components)
-    prompts.py     click / click+bg / box prompt simulation and location jitter
-    models.py      SAM, SAM 2 and GrabCut wrappers with a common predict() interface
-    metrics.py     IoU, Dice, boundary F-score, clicks-to-85%-IoU
-    difficulty.py  touching / occluded detection + hand-tag loading
-    viz.py         curves and failure-case gallery
+Modules:
+    prompts.py     click / click+bg / box prompt simulation, location jitter, corrective clicks
+    metrics.py     IoU, Dice, boundary F-score
+    baselines.py   GrabCut baseline given the same box prompt as SAM
+
+Data preparation, experiments and figures live in scripts/ (build_gt.py, run_experiments.py,
+run_grabcut.py, analyze.py, gallery.py, tag_apples.py, timing_pilot.py).
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

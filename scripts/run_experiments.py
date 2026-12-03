@@ -1,71 +1,66 @@
+"""Prompt-error sweep + correction-effort loop for SAM (v1) or SAM 2.1, one row per apple x condition.
+
+  python scripts/run_experiments.py                                   # SAM ViT-B  -> results/raw/vit_b_*.csv
+  python scripts/run_experiments.py --model sam2 \
+      --ckpt checkpoints/sam2.1_hiera_base_plus.pt                    # SAM 2.1 b+ -> results/raw/sam2_*.csv
+GrabCut is run separately (CPU, multi-process) by scripts/run_grabcut.py.
+"""
 import argparse, os, sys, time, zlib
 import numpy as np, cv2, pandas as pd, torch
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src'))
 from orchard_sam.metrics import all_metrics, iou
 from orchard_sam.prompts import center_click, jitter_click, circle_box, jitter_box, error_click
-from segment_anything import sam_model_registry, SamPredictor
+from orchard_sam.baselines import grabcut_box
 
 ap = argparse.ArgumentParser()
 ap.add_argument('--root', default='data/raw/acfr-fruit-dataset/apples')
 ap.add_argument('--gt', default='data/processed/gt')
 ap.add_argument('--meta', default='data/annotations/apples_meta.csv')
 ap.add_argument('--ckpt', default='checkpoints/sam_vit_b_01ec64.pth')
-ap.add_argument('--model', default='vit_b')
+ap.add_argument('--model', default='vit_b', help='vit_b | vit_l | vit_h | sam2')
+ap.add_argument('--sam2_cfg', default='configs/sam2.1/sam2.1_hiera_b+.yaml')
 ap.add_argument('--out', default='results/raw')
 ap.add_argument('--limit', type=int, default=0, help='number of images, 0 = all')
+ap.add_argument('--split', default='all', help='all | train | val | test')
 ap.add_argument('--seeds', type=int, default=3)
 ap.add_argument('--max_clicks', type=int, default=20)
-ap.add_argument('--no_grabcut', action='store_true')
+ap.add_argument('--grabcut', action='store_true', help='also run GrabCut inline (slow; prefer run_grabcut.py)')
+ap.add_argument('--no_grabcut', action='store_true', help='kept for backward compatibility (GrabCut is off by default)')
 args = ap.parse_args()
 os.makedirs(args.out, exist_ok=True)
 ERRS = [0.0, 0.10, 0.25, 0.50]
 
-dev = 'cuda' if torch.cuda.is_available() else 'cpu'
-pred = SamPredictor(sam_model_registry[args.model](checkpoint=args.ckpt).to(dev))
+dev = 'cuda' if torch.cuda.is_available() else 'mps' if torch.backends.mps.is_available() else 'cpu'
+if args.model == 'sam2':
+    from sam2.build_sam import build_sam2
+    from sam2.sam2_image_predictor import SAM2ImagePredictor
+    pred = SAM2ImagePredictor(build_sam2(args.sam2_cfg, args.ckpt, device=dev))
+else:
+    from segment_anything import sam_model_registry, SamPredictor
+    pred = SamPredictor(sam_model_registry[args.model](checkpoint=args.ckpt).to(dev))
+
+
+def predict(**kw):
+    m, s, lg = pred.predict(**kw)
+    return m > 0.5 if m.dtype != bool else m, s, lg   # SAM 2 returns float {0,1} masks
+
 
 def sam_pts(pts, labs, mask_input=None, multi=False):
-    m, s, lg = pred.predict(point_coords=np.array(pts, float), point_labels=np.array(labs),
-                            mask_input=mask_input, multimask_output=multi)
+    m, s, lg = predict(point_coords=np.array(pts, float), point_labels=np.array(labs),
+                       mask_input=mask_input, multimask_output=multi)
     k = int(s.argmax())
     return m[k], lg[k][None]
 
-def grabcut(bgr, box, r):
-    """GrabCut from the same box SAM gets, run at SAM's input scale.
-
-    SAM resizes every image so its long side is 1024 px (~3.3x for ACFR's 308x202
-    frames). At native scale the apples are only ~30-40 px wide and GrabCut's
-    smoothness term wins: it labels the whole box background (IoU 0). Upscaling
-    the crop by the same factor SAM uses keeps the comparison fair.
-    """
-    H, W = bgr.shape[:2]
-    s = max(1.0, 1024 / max(H, W))  # SAM's ResizeLongestSide factor
-    pad = int(2 * r)  # crop around the box for speed
-    X0, Y0 = max(int(box[0]) - pad, 0), max(int(box[1]) - pad, 0)
-    X1, Y1 = min(int(np.ceil(box[2])) + pad, W), min(int(np.ceil(box[3])) + pad, H)
-    crop = bgr[Y0:Y1, X0:X1]
-    big = cv2.resize(crop, None, fx=s, fy=s, interpolation=cv2.INTER_CUBIC)
-    bx0, by0 = int(round((box[0] - X0) * s)), int(round((box[1] - Y0) * s))
-    bx1 = min(int(round((box[2] - X0) * s)), big.shape[1] - 1)
-    by1 = min(int(round((box[3] - Y0) * s)), big.shape[0] - 1)
-    rect = (bx0, by0, max(bx1 - bx0, 1), max(by1 - by0, 1))
-    mask = np.zeros(big.shape[:2], np.uint8)
-    out = np.zeros((H, W), bool)
-    try:
-        cv2.setRNGSeed(0)
-        cv2.grabCut(big, mask, rect, np.zeros((1, 65)), np.zeros((1, 65)), 5, cv2.GC_INIT_WITH_RECT)
-    except cv2.error:
-        return out
-    fg = ((mask == cv2.GC_FGD) | (mask == cv2.GC_PR_FGD)).astype(np.float32)
-    fg = cv2.resize(fg, (X1 - X0, Y1 - Y0), interpolation=cv2.INTER_AREA)
-    out[Y0:Y1, X0:X1] = fg >= 0.5
-    return out
 
 meta = pd.read_csv(args.meta)
 meta = meta[meta.valid]
+if args.split != 'all':
+    meta = meta[meta.split == args.split]
 images = meta.image.unique()
 if args.limit:
     images = images[:args.limit]
-tag = args.model
+tag = args.model if args.split == 'all' else f'{args.model}_{args.split}'
+METHOD = 'sam2' if args.model == 'sam2' else 'sam'
 rows, noc = [], []
 t0 = time.time()
 
@@ -93,7 +88,7 @@ for ii, name in enumerate(images):
                 key = dict(**base, err=e, seed=sd)
 
                 m, lg = sam_pts([c], [1], multi=True)
-                rows.append(dict(**key, method='sam', prompt='click', n_clicks=1, **all_metrics(m, gt)))
+                rows.append(dict(**key, method=METHOD, prompt='click', n_clicks=1, **all_metrics(m, gt)))
 
                 pts, labs = [c], [1]
                 for k in range(1, 4):
@@ -101,14 +96,14 @@ for ii, name in enumerate(images):
                     if ec is not None:
                         pts.append(ec[:2]); labs.append(0)
                         m, lg = sam_pts(pts, labs, mask_input=lg)
-                    rows.append(dict(**key, method='sam', prompt=f'click+{k}bg', n_clicks=1 + k,
+                    rows.append(dict(**key, method=METHOD, prompt=f'click+{k}bg', n_clicks=1 + k,
                                      **all_metrics(m, gt)))
 
-                mb, _, _ = pred.predict(box=b, multimask_output=False)
-                rows.append(dict(**key, method='sam', prompt='box', n_clicks=2, **all_metrics(mb[0], gt)))
-                if not args.no_grabcut:
+                mb, _, _ = predict(box=b, multimask_output=False)
+                rows.append(dict(**key, method=METHOD, prompt='box', n_clicks=2, **all_metrics(mb[0], gt)))
+                if args.grabcut:
                     rows.append(dict(**key, method='grabcut', prompt='box', n_clicks=2,
-                                     **all_metrics(grabcut(bgr, b, a.r), gt)))
+                                     **all_metrics(grabcut_box(bgr, b, a.r), gt)))
 
         # --- correction effort: clicks at the largest error region until max_clicks
         pts, labs = [c0], [1]
