@@ -6,8 +6,8 @@
 For every apple the target is the apple in the centre of the view: four yellow arrows point at
 it from the frame edges and stop just short of it (its exact size is not shown). If two apples
 touch, the target is the one where the arrows' lines would cross. Two timed tasks per apple:
-  1. CLICK  - click once on the apple, as you would for a one-click prompt
-  2. BOX    - press, drag and release to draw a box around the whole apple
+  1. CLICK  - click once in the MIDDLE of the apple (a drag here is rejected: click again)
+  2. BOX    - press, drag and release to draw a box around the whole apple (your click is shown as a dot)
 Keys:  r = redo this apple   u = undo the previous apple   s = skip   q = save & quit
 (progress is saved after every apple)
 The first 3 apples are practice and are excluded from the analysis.
@@ -46,7 +46,7 @@ def collect():
     plt.rcParams['toolbar'] = 'None'
     fig, ax = plt.subplots(figsize=(7.5, 7.5))
     fig.subplots_adjust(0.02, 0.02, 0.98, 0.92)
-    st = dict(k=0, mode='click', t0=0.0, press=None, rect=None, rec={}, quit=False)
+    st = dict(k=0, mode='click', t0=0.0, press=None, rect=None, rec={}, quit=False, warn='')
 
     def show():
         i, a = todo[st['k']]
@@ -65,11 +65,14 @@ def collect():
         for (xs, ys), (xe, ye) in [((a.cx, y0), (a.cx, y0 + t)), ((a.cx, y1), (a.cx, y1 - t)),
                                    ((x0, a.cy), (x0 + t, a.cy)), ((x1, a.cy), (x1 - t, a.cy))]:
             ax.annotate('', xy=(xe, ye), xytext=(xs, ys), **kw)
+        if st['mode'] == 'box':                 # show the click that was just recorded
+            ax.plot(st['rec']['click_x'], st['rec']['click_y'], 'o', ms=7, mfc='cyan', mec='black')
         prog = f"PRACTICE {i + 1}/{N_PRACTICE}" if i < N_PRACTICE else f"Apple {i + 1 - N_PRACTICE}/{N - N_PRACTICE}"
-        task = 'CLICK once on the apple the arrows point at' if st['mode'] == 'click' \
-            else 'DRAG a BOX around the apple the arrows point at'
-        ax.set_title(f"{prog}   {task}\n(r = redo this apple, u = undo previous, s = skip, q = save & quit)",
-                     fontsize=11, loc='left')
+        task = 'CLICK once in the MIDDLE of the apple the arrows point at' if st['mode'] == 'click' \
+            else 'Now DRAG a BOX around that whole apple'
+        ax.set_title(f"{prog}   {task}{st['warn']}\n(r = redo this apple, u = undo previous, s = skip, q = save & quit)",
+                     fontsize=11, loc='left', color='red' if st['warn'] else 'black')
+        st['warn'] = ''
         st['rect'] = None
         fig.canvas.draw(); fig.canvas.flush_events()
         st['t0'] = time.perf_counter()
@@ -88,11 +91,7 @@ def collect():
     def on_press(e):
         if e.inaxes is not ax or e.xdata is None:
             return
-        if st['mode'] == 'click':
-            st['rec'].update(click_x=e.xdata, click_y=e.ydata, click_s=time.perf_counter() - st['t0'])
-            st['mode'] = 'box'; show()
-        else:
-            st['press'] = (e.xdata, e.ydata, time.perf_counter())
+        st['press'] = (e.xdata, e.ydata, time.perf_counter())
 
     def on_move(e):
         if st['mode'] != 'box' or st['press'] is None or e.xdata is None:
@@ -104,10 +103,19 @@ def collect():
         fig.canvas.draw_idle()
 
     def on_release(e):
-        if st['mode'] != 'box' or st['press'] is None:
+        if st['press'] is None:
             return
-        x, y, _ = st['press']; st['press'] = None
+        x, y, tp = st['press']; st['press'] = None
         xe, ye = (e.xdata, e.ydata) if e.xdata is not None else (x, y)
+        if st['mode'] == 'click':               # a click must be a click, not the start of a box
+            if abs(xe - x) >= 2 or abs(ye - y) >= 2:
+                if st['rect'] is not None:
+                    st['rect'].remove(); st['rect'] = None
+                st['warn'] = '   <- that was a drag, just CLICK'; t0 = st['t0']; show(); st['t0'] = t0
+                return
+            st['rec'].update(click_x=x, click_y=y, click_s=tp - st['t0'])
+            st['mode'] = 'box'; show()
+            return
         if abs(xe - x) < 2 or abs(ye - y) < 2:      # a click, not a drag: try again
             if st['rect'] is not None:
                 st['rect'].remove(); st['rect'] = None; fig.canvas.draw_idle()
