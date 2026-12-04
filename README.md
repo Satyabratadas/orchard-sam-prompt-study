@@ -1,7 +1,7 @@
 # orchard-sam-prompt-study
 
 **Evaluating Human Prompt Efficiency and Robustness in SAM-Based Apple Instance Segmentation for Orchard Environments**
-ABE 6165 — Computer Vision · Satyabrata Das
+ABE 6165 — Applied Machine Vision and Deep Learning for Agricultural Systems (University of Florida) · Satyabrata Das
 
 How little human guidance can the Segment Anything Model (SAM) receive while still producing reliable
 per-apple masks in real orchard imagery? This is an inference-only evaluation (no fine-tuning) of
