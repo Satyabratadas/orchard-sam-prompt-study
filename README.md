@@ -32,6 +32,11 @@ against a GrabCut baseline that uses the same box.
    (IoU 0.260).
 7. **Corrections are cheap.** Reaching 85 % IoU takes a median of 2 clicks. With SAM, 35 % of apples get
    there with the very first click.
+8. **Real prompts are noisy, and picking the wrong apple is the main human error.** In a 50-apple
+   self-timing pilot:
+   - A click took 0.92 s (median) and a box 1.50 s.
+   - Human placement error was about 50 % of the radius, the top of the simulated range.
+   - On 15 of 50 apples both prompts went to a neighbouring apple.
 
 ![IoU vs prompt error](results/figures/fig1_iou_vs_prompt_error.png)
 
@@ -142,6 +147,31 @@ SAM 2 still wins on more apples than it loses, and the gap grows to +0.017 at 50
 
 The cases shown are listed in `results/tables/table5_gallery_cases.csv`.
 
+### Human-effort pilot (Table 8)
+
+The author placed a click and then a box on 50 random apples, after 3 practice apples. Each apple was
+shown with arrows marking the target. SAM ViT-B was then run on these real prompts.
+
+| | Single click | Box |
+|---|---|---|
+| Time per prompt, s: median [IQR] | 0.92 [0.77–1.14] | 1.50 [1.32–1.73] |
+| Time per prompt, s: mean without pauses > 30 s | 1.33 | 1.60 |
+| Placement error, % of radius (median) | 53 | 46 |
+| SAM IoU, all 50 apples (mean / median) | 0.484 / 0.645 | 0.449 / 0.405 |
+| SAM IoU, 35 correctly targeted apples (median) | 0.797 | 0.771 |
+| Click inside the apple mask | 56 % | – |
+
+- **Cost:** a box takes about 1.6× as long as a click. Click + 1 background click (≈ 1.8 s) costs
+  about the same as one box.
+- **Wrong apple:** on 15 apples, both the click and the box scored IoU < 0.2 because the prompt went to
+  a neighbouring apple, mostly in clusters. Leaving those out, the human prompts give IoU close to the
+  simulated results.
+- **No winner:** with 50 apples, the pilot can't tell the click and the box apart (the click is better
+  on 48 % of apples).
+- **Discarded first attempt:** the first pilot run accepted a drag as a click, so its clicks were
+  invalid. It is kept as `data/annotations/timing_pilot_run1_invalid_clicks.csv` and is not used. The
+  tool now rejects drags in the click step.
+
 ## Limitations
 
 - **Ground truth:** it is derived from circle annotations clipped to the ACFR fruit segmentation, so
@@ -152,8 +182,8 @@ The cases shown are listed in `results/tables/table5_gallery_cases.csv`.
   so the baseline is somewhat sensitive to this setting.
 - **Background clicks:** they are only placed on regions where the mask spilled past the apple. They
   never add missed parts of the apple; that happens only in the correction loop.
-- **Simulated prompts:** human-effort costs are not measured. `scripts/timing_pilot.py` (a ~50-apple
-  self-timing pilot) is included but was not completed, so Table 8 is not reported.
+- **Simulated prompts:** the main results use simulated prompts. Human effort was measured only in a
+  50-apple pilot with one annotator (the author), so treat the timings as indicative.
 - **Model size:** only SAM ViT-B was evaluated, not ViT-H.
 
 ## Reproduce
@@ -183,7 +213,7 @@ python scripts/run_experiments.py --model sam2 \
        --ckpt checkpoints/sam2.1_hiera_base_plus.pt                  # SAM 2.1 -> results/raw/sam2_*.csv
 python scripts/run_grabcut.py             # seeded GrabCut (CPU, multi-process)
 python scripts/run_grabcut.py --seed_fg 0 --out results/raw/grabcut_x4_results.csv   # rect-init ablation
-python scripts/analyze.py                 # tables 2–7 + figures 1–3, 5
+python scripts/analyze.py                 # tables 2–8 + figures 1–3, 5
 python scripts/gallery.py                 # figure 4 + table 5
 pytest tests/                             # unit tests
 ```
@@ -193,8 +223,8 @@ pytest tests/                             # unit tests
     gave the same results (mean |ΔIoU| 0.0004).
   - SAM 2.1 took about 62 min on an Apple-silicon GPU (MPS).
   - GrabCut took about 35 min on the CPU (multi-process).
-- **Optional human-effort pilot:** `python scripts/timing_pilot.py`, then `python scripts/timing_pilot.py --eval`.
-  `analyze.py` adds Table 8 once 20 or more apples are timed.
+- **Human-effort pilot:** `python scripts/timing_pilot.py` (interactive), then
+  `python scripts/timing_pilot.py --eval`. `analyze.py` adds Table 8 once 20 or more apples are timed.
 
 ## Layout
 

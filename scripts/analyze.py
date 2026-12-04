@@ -281,12 +281,21 @@ if p is not None and len(p) < 20:
         if os.path.exists(f"{TAB}/table8_timing_pilot.{f}"): os.remove(f"{TAB}/table8_timing_pilot.{f}")
     p = None
 if p is not None:
-    q = lambda s: f"{s.mean():.2f} (median {s.median():.2f})"
-    t8 = pd.DataFrame({"Metric": ["Apples timed", "Time per prompt, s", "Human prompt error, % of radius",
+    # the timer runs from the moment an apple is shown, so a break taken mid-pilot shows up as one very long
+    # time: report the median [IQR] and a mean with pauses (> PAUSE_S) left out
+    PAUSE_S = 30
+    med = lambda s: f"{s.median():.2f} [{s.quantile(.25):.2f}–{s.quantile(.75):.2f}]"
+    mn = lambda s: f"{s.mean():.3f} (median {s.median():.3f})"
+    t8 = pd.DataFrame({"Metric": ["Apples timed", "Time per prompt, s: median [IQR]",
+                                  f"Time per prompt, s: mean without pauses > {PAUSE_S} s",
+                                  f"Pauses > {PAUSE_S} s excluded from that mean",
+                                  "Human prompt error, % of radius: median [IQR]",
                                   "SAM IoU from the human prompt", "Click landed inside the apple"],
-                       "Single click": [len(p), q(p.click_s), q(100 * p.click_err), q(p.click_iou),
+                       "Single click": [len(p), med(p.click_s), f"{p.click_s[p.click_s <= PAUSE_S].mean():.2f}",
+                                        int((p.click_s > PAUSE_S).sum()), med(100 * p.click_err), mn(p.click_iou),
                                         f"{100 * p.click_in_gt.mean():.0f}%"],
-                       "Box": [len(p), q(p.box_s), q(100 * p.box_err), q(p.box_iou), "–"]})
+                       "Box": [len(p), med(p.box_s), f"{p.box_s[p.box_s <= PAUSE_S].mean():.2f}",
+                               int((p.box_s > PAUSE_S).sum()), med(100 * p.box_err), mn(p.box_iou), "–"]})
     save(t8, "table8_timing_pilot")
     print("\nTable 8 - timing pilot\n", t8.to_string(index=False))
 

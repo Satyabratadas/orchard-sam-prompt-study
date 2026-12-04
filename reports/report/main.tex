@@ -41,7 +41,10 @@ click prompts lose only 6--8\%. A click plus one background click is the most re
 prompt, beating the box by $+0.267$ IoU (95\% CI 0.260--0.274) at 50\% error. SAM~2.1 is slightly
 better than SAM with clicks, reaching 85\% IoU within 20 corrective clicks for 88.8\% of apples versus
 82.0\%, but slightly worse with displaced boxes. Occluded apples remain the hardest case. Both SAM
-models clearly outperform GrabCut (0.639 IoU with an exact box).
+models clearly outperform GrabCut (0.639 IoU with an exact box). A 50-apple self-timing pilot shows
+that a click takes a median of 0.92~s and a box 1.50~s. Real placement error (median 46--53\% of the
+radius) lies at the upper end of the simulated range, and picking the wrong apple in a cluster is the
+main human failure.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -169,7 +172,7 @@ fruit and a negative click if it is false foreground~\cite{xu2016,sofiiuk2022}. 
 to 20 clicks. We record the number of clicks needed to reach 85\% IoU and the fraction of apples that
 ever reach it.
 
-\subsection{GrabCut baseline}
+\subsection{GrabCut baseline}\label{sec:grabcut}
 GrabCut~\cite{rother2004} (OpenCV 4.13, 5 iterations) receives the same box as prompt C. Plain
 rectangle initialisation proved unreliable on these small apples. Even after the crop is upscaled
 $4\times$, it returned an empty mask for 57\% of apples. Our main baseline therefore initialises the
@@ -185,11 +188,52 @@ Methods are compared with paired per-apple differences: a bootstrap CI of the me
 Wilcoxon signed-rank test~\cite{wilcoxon1945}. For non-zero error levels, each apple's IoU is first
 averaged over its 3 seeds.
 
+\subsection{Human-effort pilot}\label{sec:pilot-method}
+To relate the simulated prompts to real effort, the author timed their own prompting (one annotator;
+not a user study) on 50 randomly chosen apples, after 3 practice apples.
+\begin{itemize}
+  \item \emph{Display:} each apple is shown in a window of $8r\times8r$. Four arrows point at the
+        target from the window edges and stop $1.8r$ from its centre, so the apple's exact extent is
+        not revealed.
+  \item \emph{Prompts:} the annotator first clicks once in the middle of the apple, then drags a box
+        around it.
+  \item \emph{Timing:} each time runs from when the task appears to when the prompt is placed. Times
+        over 30~s are treated as pauses.
+  \item \emph{Scoring:} SAM ViT-B is run on the human prompts exactly as for the simulated ones.
+\end{itemize}
+Placement error is measured in units of $r$:
+\begin{itemize}
+  \item for the click, its distance from the simulated click;
+  \item for the box, the mean edge offset from the tight box.
+\end{itemize}
+
 \subsection{Implementation}
 All experiments use Python~3.11, PyTorch and OpenCV. SAM ViT-B was run on a Kaggle CUDA GPU, and a
 local re-run on Apple MPS reproduced it (mean $|\Delta\mathrm{IoU}|=0.0004$). SAM~2.1 took
 $\approx$62~min on Apple MPS. GrabCut took $\approx$35~min on CPU across multiple processes. The code,
 configuration and result tables are available in the project repository (TODO: add URL).
+
+\subsection{Course techniques applied}
+The project combines the main families of techniques covered in ABE~6165:
+\begin{itemize}
+  \item \emph{Image processing:}
+  \begin{itemize}
+    \item colour channels and thresholding extract the fruit mask from the ACFR label images;
+    \item connected-component labelling builds the per-apple masks and detects touching apples;
+    \item the Euclidean distance transform places the simulated click at the point deepest inside
+          each apple and each corrective click at the centre of the largest error region;
+    \item image resampling (bicubic up-scaling and nearest-neighbour down-scaling) runs GrabCut at a
+          workable resolution.
+  \end{itemize}
+  \item \emph{Classical segmentation:} GrabCut~\cite{rother2004} fits Gaussian-mixture colour
+        models to foreground and background and refines them with iterated graph cuts. It serves as
+        the non-learned baseline.
+  \item \emph{Deep networks:} SAM's Vision Transformer encoder~\cite{dosovitskiy2021} and SAM~2's
+        hierarchical Hiera encoder each produce an image embedding. A prompt encoder and a
+        transformer mask decoder turn the prompts into masks.
+  \item \emph{Evaluation:} region overlap (IoU, Dice) and boundary-based (boundary F) segmentation
+        metrics, plus non-parametric statistics (bootstrap, Wilcoxon).
+\end{itemize}
 
 % =====================================================================
 \section{Results}
@@ -411,6 +455,46 @@ $\pm$95\% CI).}
 \label{fig:sam2}
 \end{figure*}
 
+\subsection{Human-effort pilot}
+Table~\ref{tab:pilot} summarises the pilot (Section~\ref{sec:pilot-method}).
+\begin{itemize}
+  \item \textbf{Time:} a click took a median of 0.92~s and a box 1.50~s, so a box costs about
+        $1.6\times$ a click. Assuming a background click costs about the same as the first click,
+        click + 1 bg ($\approx$1.8~s) costs roughly the same as one box.
+  \item \textbf{Placement error:} the median human click was 53\% of the radius from the simulated
+        click, and the median box-edge error was 46\%. Real prompts therefore sit at the upper end of
+        our simulated 0--50\% range, which supports testing up to 50\%.
+  \item \textbf{Wrong target:} the largest human error was not imprecise placement but choosing the
+        wrong apple. On 15 of 50 apples both the click and the box scored IoU $<0.2$, and most of
+        these were apples touching a neighbour.
+  \item \textbf{Correctly targeted apples ($n=35$):} SAM reached a median IoU of 0.797 from the human
+        click and 0.771 from the human box, close to the simulated results.
+  \item \textbf{Click vs.\ box:} over all 50 apples, mean IoU was 0.484 for the click and 0.449 for
+        the box. The click was better on 48\% of apples, so with $n=50$ the pilot does not separate
+        the two prompt types.
+\end{itemize}
+
+\begin{table}[t]
+\centering
+\caption{Human-effort pilot: one annotator, 50 apples, SAM ViT-B. Times are medians [IQR]; one
+pause over 30~s was excluded from the click mean.}
+\label{tab:pilot}
+\setlength{\tabcolsep}{3pt}
+\footnotesize
+\begin{tabular}{lcc}
+\toprule
+ & Single click & Box \\
+\midrule
+Time, s (median [IQR])   & 0.92 [0.77, 1.14] & 1.50 [1.32, 1.73] \\
+Time, s (mean, no pauses) & 1.33 & 1.60 \\
+Placement error, \% of $r$ (median) & 53 & 46 \\
+SAM IoU, all 50 (mean / median) & 0.484 / 0.645 & 0.449 / 0.405 \\
+SAM IoU, 35 right apple (median) & 0.797 & 0.771 \\
+Click inside the apple mask & 56\% & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 \subsection{Qualitative failure cases}
 Fig.~\ref{fig:gallery} shows typical failures:
 \begin{itemize}
@@ -441,8 +525,10 @@ and 25\% error.
 
 \textbf{Practical recommendation.} For annotating apples, or for a human-in-the-loop harvesting
 interface, we recommend one foreground click followed, if needed, by one background click on any
-leak. This needs two clicks of effort, equal to a box. It matches or beats an exact box on average
-and is far more tolerant of hurried placement. A box is worth using only when it can be drawn
+leak. In the timing pilot this cost about the same time as drawing one box ($\approx$1.8~s vs.\
+1.5~s). It matches or beats an exact box on average and is far more tolerant of hurried placement.
+The pilot also shows that, in dense clusters, the interface must make clear \emph{which} apple is
+being labelled, because a confident prompt on the wrong apple fails whatever its type. A box is worth using only when it can be drawn
 carefully around an isolated, unoccluded apple.
 
 \textbf{Model choice.} SAM~2.1 is the better choice when users will correct masks iteratively: it
@@ -450,13 +536,31 @@ reaches 85\% IoU for 6.8 percentage points more apples. For one-shot box prompti
 is slightly better. Both models are well ahead of GrabCut, which also needed careful seeding to work
 at all at this image scale.
 
+\textbf{Changes from the proposal.} Most of the project followed the original plan. The departures
+were:
+\begin{itemize}
+  \item \emph{Hand-tagged sample:} 65 apples were tagged as shadowed / unclear boundary, rather than
+        the planned $\sim$200, because of time.
+  \item \emph{SAM~2 added:} the optional SAM~2 comparison was completed on all 5{,}293 apples.
+  \item \emph{Model size:} the smaller SAM ViT-B encoder was used for every SAM result, as the
+        proposal allowed for limited GPU time, and ViT-H was not run.
+  \item \emph{GrabCut seeding:} plain box-initialised GrabCut failed on most of these small apples,
+        so a centre-seeded version became the main baseline (Section~\ref{sec:grabcut}).
+  \item \emph{Extra analyses:} paired significance tests and the reliability analysis were added
+        beyond the plan.
+  \item \emph{Timing pilot:} the optional pilot was completed on 50 apples. A first attempt was
+        discarded: it accepted a drag as a click, so many clicks were recorded at the box corner. The
+        tool was fixed to reject drags and the pilot was repeated.
+\end{itemize}
+
 \textbf{Limitations.}
 \begin{itemize}
   \item \emph{Ground truth:} it comes from circle annotations clipped to a semantic fruit mask, so
         boundaries between touching apples are approximate. This likely caps attainable IoU on
         clustered fruit.
-  \item \emph{Simulated prompts:} human-effort costs (time per click or box) were not measured. A
-        timing-pilot tool was built but not completed.
+  \item \emph{Simulated prompts:} the main results use simulated prompts. Human effort was measured
+        only in a 50-apple pilot by a single annotator (the author). Its arrow-based target cue may
+        have contributed to the wrong-apple errors, so the timings are indicative only.
   \item \emph{Hand-tagged groups:} these are small (25--29 apples each), so their results are
         indicative only.
   \item \emph{GrabCut seed size:} the 50\% seed was chosen on a 200-apple sample (a 30\% seed gives
@@ -475,8 +579,11 @@ We measured how prompt type and placement error affect SAM and SAM~2.1 on 5{,}29
   \item One foreground click plus one background click is the most reliable low-effort prompt.
   \item SAM~2.1 improves click prompts and correction effort but not box robustness.
   \item Occluded fruit remains the main failure mode.
+  \item In a timing pilot, a click took 0.92~s against 1.50~s for a box. Real placement error was
+        about 50\% of the radius, and choosing the wrong apple in a cluster was the main human
+        error.
 \end{itemize}
-Future work includes a timed user study with real annotators, larger encoders (ViT-H, Hiera-L),
+Future work includes a timed user study with several annotators, larger encoders (ViT-H, Hiera-L),
 evaluation on MinneApple~\cite{hani2020}, and light fine-tuning or occlusion-aware prompting to close
 the gap on occluded apples.
 
